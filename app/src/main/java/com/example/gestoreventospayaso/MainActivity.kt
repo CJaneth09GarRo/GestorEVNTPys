@@ -11,6 +11,8 @@ import android.os.Environment
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -46,7 +48,14 @@ import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.*
-import com.example.gestoreventospayaso.R  // ← Agrega esta línea
+import android.provider.MediaStore
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
+import com.example.gestoreventospayaso.R
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+
 
 // ═══════════════════════════════════════════════════════════════════════
 // COLORES GLOBALES DE LA APP
@@ -94,6 +103,7 @@ enum class Pantalla { INICIO, LISTA, CALENDARIO, FORMULARIO, DETALLE }
 // ═══════════════════════════════════════════════════════════════════════
 // MAIN ACTIVITY
 // ═══════════════════════════════════════════════════════════════════════
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -206,17 +216,27 @@ fun AppChepillin() {
 // ═══════════════════════════════════════════════════════════════════════
 @Composable
 fun PantallaInicio(
-    onNavLista      : () -> Unit,
-    onNavCalendario : () -> Unit,
-    onNavFormulario : () -> Unit
+    onNavLista: () -> Unit,
+    onNavCalendario: () -> Unit,
+    onNavFormulario: () -> Unit
 ) {
     val context = LocalContext.current
 
-    // Fecha actual formateada en español
     val fechaHoy = remember {
         SimpleDateFormat("EEEE, d 'de' MMMM 'de' yyyy", Locale("es", "MX"))
             .format(Date())
-            .replaceFirstChar { it.uppercase() }
+            .replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() }
+    }
+
+    // Launcher moderno para pedir el permiso de cámara y abrirla al concederlo
+    val permisoCamaraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { concedido ->
+        if (concedido) {
+            abrirCamaraDirecto(context)
+        } else {
+            Toast.makeText(context, "Se necesita permiso de cámara para continuar", Toast.LENGTH_SHORT).show()
+        }
     }
 
     Column(
@@ -224,17 +244,17 @@ fun PantallaInicio(
             .fillMaxSize()
             .background(FondoOscuro)
             .verticalScroll(rememberScrollState())
-            .statusBarsPadding()
+            .safeDrawingPadding()
             .padding(horizontal = 20.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(Modifier.height(12.dp))
 
-        // ── Logo de Chepillín ────────────────────────────────────────
+        // Logo
         Image(
-            painter            = painterResource(id = R.drawable.logo),
+            painter = painterResource(id = R.drawable.logo),
             contentDescription = "Logo Chepillín",
-            modifier           = Modifier
+            modifier = Modifier
                 .fillMaxWidth()
                 .height(140.dp)
                 .clip(RoundedCornerShape(20.dp))
@@ -244,129 +264,145 @@ fun PantallaInicio(
 
         Spacer(Modifier.height(16.dp))
 
-        // ── Título ───────────────────────────────────────────────────
         Text(
-            text       = "GESTOR DE CONTRATOS",
-            fontSize   = 16.sp,
-            color      = AzulTurquesa,
+            text = "GESTOR DE CONTRATOS",
+            fontSize = 16.sp,
+            color = AzulTurquesa,
             fontWeight = FontWeight.Bold,
             letterSpacing = 2.sp
         )
 
         Spacer(Modifier.height(6.dp))
 
-        // ── Fecha del día ────────────────────────────────────────────
+        // Fecha del día
         Card(
             modifier = Modifier.fillMaxWidth(),
-            colors   = CardDefaults.cardColors(containerColor = TarjetaOscura),
-            shape    = RoundedCornerShape(12.dp)
+            colors = CardDefaults.cardColors(containerColor = TarjetaOscura),
+            shape = RoundedCornerShape(12.dp)
         ) {
             Row(
-                modifier            = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment   = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
                 Icon(
-                    imageVector        = Icons.Default.CalendarToday,
+                    imageVector = Icons.Default.CalendarToday,
                     contentDescription = null,
-                    tint               = AzulTurquesa,
-                    modifier           = Modifier.size(20.dp)
+                    tint = AzulTurquesa,
+                    modifier = Modifier.size(20.dp)
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    text       = fechaHoy,
-                    fontSize   = 14.sp,
-                    color      = Color.White,
+                    text = fechaHoy,
+                    fontSize = 14.sp,
+                    color = Color.White,
                     fontWeight = FontWeight.Medium,
-                    textAlign  = TextAlign.Center
+                    textAlign = TextAlign.Center
                 )
             }
         }
 
         Spacer(Modifier.height(24.dp))
 
-        // ── Fila 1: Contratos + Calendario ──────────────────────────
+        // ── FILA 1: Contratos + Calendario ──────────────────────────
         Row(
-            modifier              = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             BotonInicio(
-                icono    = Icons.Default.Description,
-                label    = "Contratos",
-                color    = RojoChepillin,
+                icono = Icons.Default.Description,
+                label = "Contratos",
+                color = RojoChepillin,
                 modifier = Modifier.weight(1f),
-                onClick  = onNavLista
+                onClick = onNavLista
             )
             BotonInicio(
-                icono    = Icons.Default.CalendarMonth,
-                label    = "Calendario",
-                color    = MoradoCalend,
+                icono = Icons.Default.CalendarMonth,
+                label = "Calendario",
+                color = MoradoCalend,
                 modifier = Modifier.weight(1f),
-                onClick  = onNavCalendario
+                onClick = onNavCalendario
             )
         }
 
         Spacer(Modifier.height(12.dp))
 
-        // ── Fila 2: Nuevo contrato + Generar PDF ────────────────────
+        // ── FILA 2: Nuevo contrato + Ver contratos ──────────────────
         Row(
-            modifier              = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             BotonInicio(
-                icono    = Icons.Default.AddCircle,
-                label    = "Nuevo contrato",
-                color    = AzulBoton,
+                icono = Icons.Default.AddCircle,
+                label = "Nuevo contrato",
+                color = AzulBoton,
                 modifier = Modifier.weight(1f),
-                onClick  = onNavFormulario
+                onClick = onNavFormulario
             )
             BotonInicio(
-                icono    = Icons.Default.PictureAsPdf,
-                label    = "Ver contratos",
-                color    = VerdePDF,
+                icono = Icons.Default.PictureAsPdf,
+                label = "Ver contratos",
+                color = VerdePDF,
                 modifier = Modifier.weight(1f),
-                onClick  = onNavLista
+                onClick = onNavLista
             )
         }
 
         Spacer(Modifier.height(12.dp))
 
-        // ── Fila 3: WhatsApp + Google Maps ──────────────────────────
+        // ── FILA 3: WhatsApp + Google Maps ──────────────────────────
         Row(
-            modifier              = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Botón WhatsApp — fuerza que abra SOLO la app de WhatsApp
             BotonInicio(
-                icono    = Icons.Default.Chat,
-                label    = "WhatsApp",
-                color    = VerdeWhatsApp,
+                icono = Icons.Default.Chat,
+                label = "WhatsApp",
+                color = VerdeWhatsApp,
                 modifier = Modifier.weight(1f),
-                onClick  = {
-                    // Abre WhatsApp con el número de Chepillín
-                    val uri = Uri.parse("https://wa.me/522224137290")
-                    context.startActivity(Intent(Intent.ACTION_VIEW, uri))
-                }
+                onClick = { abrirWhatsApp(context, "522224137290") }
             )
+            // Botón Google Maps — fuerza que abra SOLO la app de Maps
             BotonInicio(
-                icono    = Icons.Default.Map,
-                label    = "Google Maps",
-                color    = NaranjaMapas,
+                icono = Icons.Default.Map,
+                label = "Google Maps",
+                color = NaranjaMapas,
                 modifier = Modifier.weight(1f),
-                onClick  = {
-                    // Abre Google Maps con ubicación de Puebla
-                    val uri = Uri.parse("geo:19.0414,98.2063?q=Puebla,México")
-                    val intent = Intent(Intent.ACTION_VIEW, uri)
-                    intent.setPackage("com.google.android.apps.maps")
-                    try {
-                        context.startActivity(intent)
-                    } catch (e: Exception) {
-                        // Si Maps no está instalado, abre el navegador
-                        context.startActivity(
-                            Intent(Intent.ACTION_VIEW,
-                                Uri.parse("https://maps.google.com/?q=Puebla,México"))
-                        )
+                onClick = { abrirGoogleMaps(context, 19.0414, 98.2063, "Puebla,México") }
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        // ── FILA 4: Cámara + Llamada ────────────────────────────────
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Botón Cámara — pide permiso si hace falta y abre la app de cámara
+            BotonInicio(
+                icono = Icons.Default.PhotoCamera,
+                label = "Cámara",
+                color = Color(0xFFFF9800),
+                modifier = Modifier.weight(1f),
+                onClick = {
+                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA)
+                        == PackageManager.PERMISSION_GRANTED
+                    ) {
+                        abrirCamaraDirecto(context)
+                    } else {
+                        permisoCamaraLauncher.launch(Manifest.permission.CAMERA)
                     }
                 }
+            )
+            // Botón Llamada — abre SOLO el marcador telefónico
+            BotonInicio(
+                icono = Icons.Default.Phone,
+                label = "Llamada",
+                color = Color(0xFF4CAF50),
+                modifier = Modifier.weight(1f),
+                onClick = { realizarLlamada(context) }
             )
         }
 
@@ -375,11 +411,71 @@ fun PantallaInicio(
         // ── Pie de página ────────────────────────────────────────────
         Text(
             "Espectáculos Chepillín · Puebla, México\n2224137290 · 2228089650",
-            fontSize  = 11.sp,
-            color     = Color.Gray,
+            fontSize = 11.sp,
+            color = Color.Gray,
             textAlign = TextAlign.Center,
             lineHeight = 18.sp
         )
+    }
+}
+
+// ── Función: abre SOLO la app de WhatsApp (normal o Business) ─────
+fun abrirWhatsApp(context: Context, telefonoConLada: String) {
+    val uri = Uri.parse("https://wa.me/$telefonoConLada")
+    val intentNormal = Intent(Intent.ACTION_VIEW, uri).apply {
+        setPackage("com.whatsapp")
+    }
+    try {
+        context.startActivity(intentNormal)
+    } catch (e: Exception) {
+        try {
+            val intentBusiness = Intent(Intent.ACTION_VIEW, uri).apply {
+                setPackage("com.whatsapp.w4b")
+            }
+            context.startActivity(intentBusiness)
+        } catch (e2: Exception) {
+            Toast.makeText(context, "WhatsApp no está instalado", Toast.LENGTH_SHORT).show()
+        }
+    }
+}
+
+// ── Función: abre SOLO la app de Google Maps ───────────────────────
+fun abrirGoogleMaps(context: Context, lat: Double, lng: Double, etiqueta: String) {
+    val uri = Uri.parse("geo:$lat,$lng?q=$etiqueta")
+    val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+        setPackage("com.google.android.apps.maps")
+    }
+    try {
+        context.startActivity(intent)
+    } catch (e: Exception) {
+        Toast.makeText(context, "Google Maps no está instalado", Toast.LENGTH_SHORT).show()
+    }
+}
+
+// ── Función: abre la app de cámara del sistema para tomar una foto ─
+fun abrirCamaraDirecto(context: Context) {
+    try {
+        val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
+        if (intent.resolveActivity(context.packageManager) != null) {
+            context.startActivity(intent)
+        } else {
+            Toast.makeText(context, "No se encontró una aplicación de cámara", Toast.LENGTH_SHORT).show()
+        }
+    } catch (e: Exception) {
+        Toast.makeText(context, "Error al abrir la cámara: ${e.message}", Toast.LENGTH_SHORT).show()
+    }
+}
+
+// ── Función: abre SOLO el marcador telefónico ──────────────────────
+fun realizarLlamada(context: Context) {
+    try {
+        val numeroTelefono = "2224137290"
+        val intent = Intent(Intent.ACTION_DIAL).apply {
+            data = Uri.parse("tel:$numeroTelefono")
+        }
+        context.startActivity(intent)
+    } catch (e: Exception) {
+        Toast.makeText(context, "Error al realizar la llamada: ${e.message}", Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -441,13 +537,13 @@ fun PantallaLista(
         modifier = Modifier
             .fillMaxSize()
             .background(FondoOscuro)
+            .safeDrawingPadding()
     ) {
         // ── Barra superior ───────────────────────────────────────────
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(TarjetaOscura)
-                .statusBarsPadding()
                 .padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -619,58 +715,105 @@ fun ResumenFinanciero(label: String, valor: String, color: Color = Color.White) 
 // ═══════════════════════════════════════════════════════════════════════
 @Composable
 fun PantallaCalendario(
-    eventos : List<Evento>,
+    eventos: List<Evento>,
     onVolver: () -> Unit,
-    onNuevo : (String) -> Unit
+    onNuevo: (String) -> Unit
 ) {
-    val cal        = Calendar.getInstance()
-    val mesActual  = cal.get(Calendar.MONTH)
-    val anioActual = cal.get(Calendar.YEAR)
-    val hoy        = cal.get(Calendar.DAY_OF_MONTH)
+    // Estado para el mes y año actual
+    var mesActual by remember { mutableStateOf(Calendar.getInstance().get(Calendar.MONTH)) }
+    var anioActual by remember { mutableStateOf(Calendar.getInstance().get(Calendar.YEAR)) }
+
+    // Fecha de hoy para referencia
+    val hoy = Calendar.getInstance().get(Calendar.DAY_OF_MONTH)
+    val mesHoy = Calendar.getInstance().get(Calendar.MONTH)
+    val anioHoy = Calendar.getInstance().get(Calendar.YEAR)
 
     // Días del mes que tienen al menos un evento
     val diasConEvento = eventos.mapNotNull {
-        it.fecha.split("/").getOrNull(0)?.trim()?.toIntOrNull()
+        try {
+            val partes = it.fecha.split("/")
+            if (partes.size == 3) {
+                val dia = partes[0].trim().toIntOrNull()
+                val mes = partes[1].trim().toIntOrNull()
+                val anio = partes[2].trim().toIntOrNull()
+                if (dia != null && mes != null && anio != null) {
+                    Triple(dia, mes, anio)
+                } else null
+            } else null
+        } catch (e: Exception) {
+            null
+        }
     }.toSet()
 
-    // Calcular primer día de la semana del mes
-    cal.set(anioActual, mesActual, 1)
-    val primerDiaSemana = (cal.get(Calendar.DAY_OF_WEEK) - 1)  // 0=Dom
-    val totalDias       = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+    // Calcular días del mes
+    val cal = Calendar.getInstance().apply {
+        set(anioActual, mesActual, 1)
+    }
+    val primerDiaSemana = (cal.get(Calendar.DAY_OF_WEEK) - 1)
+    val totalDias = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
 
-    val nombreMes = SimpleDateFormat("MMMM yyyy", Locale("es", "MX"))
-        .format(cal.time)
-        .replaceFirstChar { it.uppercase() }
+    val nombreMes = remember(anioActual, mesActual) {
+        val formato = java.text.SimpleDateFormat("MMMM yyyy", java.util.Locale("es", "MX"))
+        formato.format(cal.time)
+            .replaceFirstChar { if (it.isLowerCase()) it.titlecase(java.util.Locale.getDefault()) else it.toString() }
+    }
+
+    // Función para cambiar de mes
+    fun cambiarMes(delta: Int) {
+        val nuevaFecha = Calendar.getInstance().apply {
+            set(anioActual, mesActual, 1)
+            add(Calendar.MONTH, delta)
+        }
+        mesActual = nuevaFecha.get(Calendar.MONTH)
+        anioActual = nuevaFecha.get(Calendar.YEAR)
+    }
+
+    // Función para ir al mes actual
+    fun irAlMesActual() {
+        mesActual = mesHoy
+        anioActual = anioHoy
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(FondoOscuro)
+            .safeDrawingPadding()
     ) {
-        // ── Barra superior ───────────────────────────────────────────
+        // ── Barra superior con navegación ──────────────────────────
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(TarjetaOscura)
-                .statusBarsPadding()
                 .padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // Botón Volver
             IconButton(onClick = onVolver) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver", tint = Color.White)
             }
-            Column {
+
+            // Título y mes actual
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     "Calendario de Eventos",
-                    color      = Color.White,
-                    fontSize   = 18.sp,
+                    color = Color.White,
+                    fontSize = 18.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
                     nombreMes,
-                    color    = AzulTurquesa,
+                    color = AzulTurquesa,
                     fontSize = 13.sp
                 )
+            }
+
+            // Botones de navegación entre meses
+            IconButton(onClick = { cambiarMes(-1) }) {
+                Icon(Icons.Default.ArrowBack, "Mes anterior", tint = AzulTurquesa)
+            }
+            IconButton(onClick = { cambiarMes(1) }) {
+                Icon(Icons.Default.ArrowForward, "Mes siguiente", tint = AzulTurquesa)
             }
         }
 
@@ -679,18 +822,32 @@ fun PantallaCalendario(
                 .fillMaxSize()
                 .padding(16.dp)
         ) {
+            // ── Botón "Ir al mes actual" ──────────────────────────
+            Button(
+                onClick = { irAlMesActual() },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = AzulTurquesa),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Icon(Icons.Default.Today, null, tint = Color.Black, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Ir al mes actual", color = Color.Black, fontWeight = FontWeight.Bold)
+            }
+
             // ── Encabezado días de la semana ─────────────────────────
             Row(
-                modifier              = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceAround
             ) {
-                listOf("Dom","Lun","Mar","Mié","Jue","Vie","Sáb").forEach { dia ->
+                listOf("Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb").forEach { dia ->
                     Text(
-                        text      = dia,
-                        color     = AzulTurquesa,
-                        fontSize  = 12.sp,
+                        text = dia,
+                        color = AzulTurquesa,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier  = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f),
                         textAlign = TextAlign.Center
                     )
                 }
@@ -700,24 +857,24 @@ fun PantallaCalendario(
             HorizontalDivider(color = AzulTurquesa.copy(alpha = 0.3f))
             Spacer(Modifier.height(8.dp))
 
-            // ── Grilla del mes: Column de Row ─────────────────────────
+            // ── Grilla del mes ──────────────────────────────────────
             var diaContador = 1
             for (semana in 0..5) {
                 if (diaContador > totalDias) break
                 Row(
-                    modifier              = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceAround
                 ) {
                     for (col in 0..6) {
-                        val posicion  = semana * 7 + col
+                        val posicion = semana * 7 + col
                         if (posicion < primerDiaSemana || diaContador > totalDias) {
                             // Celda vacía
                             Box(modifier = Modifier.weight(1f).height(50.dp))
                         } else {
-                            val d          = diaContador
-                            val tieneEvento = diasConEvento.contains(d)
-                            val esHoy       = d == hoy
-                            val fechaStr    = String.format("%02d/%02d/%04d",
+                            val d = diaContador
+                            val esHoy = (d == hoy && mesActual == mesHoy && anioActual == anioHoy)
+                            val tieneEvento = diasConEvento.contains(Triple(d, mesActual + 1, anioActual))
+                            val fechaStr = String.format("%02d/%02d/%04d",
                                 d, mesActual + 1, anioActual)
 
                             Box(
@@ -728,9 +885,9 @@ fun PantallaCalendario(
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(
                                         when {
-                                            esHoy       -> AzulTurquesa
+                                            esHoy -> AzulTurquesa
                                             tieneEvento -> RojoChepillin.copy(alpha = 0.7f)
-                                            else        -> TarjetaOscura.copy(alpha = 0.5f)
+                                            else -> TarjetaOscura.copy(alpha = 0.5f)
                                         }
                                     )
                                     .clickable { onNuevo(fechaStr) },
@@ -738,9 +895,9 @@ fun PantallaCalendario(
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text(
-                                        text       = d.toString(),
-                                        color      = if (esHoy) Color.Black else Color.White,
-                                        fontSize   = 14.sp,
+                                        text = d.toString(),
+                                        color = if (esHoy) Color.Black else Color.White,
+                                        fontSize = 14.sp,
                                         fontWeight = if (esHoy || tieneEvento)
                                             FontWeight.Bold
                                         else FontWeight.Normal
@@ -764,9 +921,12 @@ fun PantallaCalendario(
             Spacer(Modifier.height(20.dp))
 
             // ── Leyenda ──────────────────────────────────────────────
-            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                LeyendaItem(AzulTurquesa,                   "Hoy")
-                LeyendaItem(RojoChepillin.copy(alpha = 0.7f), "Evento programado")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                LeyendaItem(AzulTurquesa, "Hoy")
+                LeyendaItem(RojoChepillin.copy(alpha = 0.7f), "Evento")
                 LeyendaItem(TarjetaOscura.copy(alpha = 0.5f), "Sin evento")
             }
 
@@ -776,30 +936,52 @@ fun PantallaCalendario(
 
             // ── Lista de eventos del mes ──────────────────────────────
             Text(
-                "Eventos este mes (${eventos.size})",
-                color      = AzulTurquesa,
-                fontSize   = 14.sp,
+                "Eventos este mes",
+                color = AzulTurquesa,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.Bold
             )
             Spacer(Modifier.height(8.dp))
 
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(eventos) { ev ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(TarjetaOscura, RoundedCornerShape(10.dp))
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Default.Event, null,
-                            tint = RojoChepillin, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Column {
-                            Text(ev.nombreCliente, color = Color.White,
-                                fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                            Text("${ev.fecha} · ${ev.hora} · ${ev.lugar}",
-                                color = Color.Gray, fontSize = 11.sp)
+            // Filtrar eventos del mes actual
+            val eventosMes = eventos.filter {
+                try {
+                    val partes = it.fecha.split("/")
+                    if (partes.size == 3) {
+                        val mes = partes[1].trim().toIntOrNull()
+                        mes == mesActual + 1
+                    } else false
+                } catch (e: Exception) {
+                    false
+                }
+            }
+
+            if (eventosMes.isEmpty()) {
+                Text(
+                    "No hay eventos este mes",
+                    color = Color.Gray,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(8.dp)
+                )
+            } else {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(eventosMes) { ev ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(TarjetaOscura, RoundedCornerShape(10.dp))
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Event, null,
+                                tint = RojoChepillin, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Column {
+                                Text(ev.nombreCliente, color = Color.White,
+                                    fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text("${ev.fecha} · ${ev.hora} · ${ev.lugar}",
+                                    color = Color.Gray, fontSize = 11.sp)
+                            }
                         }
                     }
                 }
@@ -865,13 +1047,13 @@ fun PantallaFormulario(
         modifier = Modifier
             .fillMaxSize()
             .background(FondoOscuro)
+            .safeDrawingPadding()
     ) {
         // ── Barra superior ───────────────────────────────────────────
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(TarjetaOscura)
-                .statusBarsPadding()
                 .padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -964,7 +1146,6 @@ fun PantallaFormulario(
             },
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 12.dp)
                 .height(54.dp),
             colors = ButtonDefaults.buttonColors(containerColor = RojoChepillin),
@@ -1033,13 +1214,13 @@ fun PantallaDetalle(evento: Evento, onVolver: () -> Unit) {
         modifier = Modifier
             .fillMaxSize()
             .background(FondoOscuro)
+            .safeDrawingPadding()
     ) {
         // ── Barra superior ───────────────────────────────────────────
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(TarjetaOscura)
-                .statusBarsPadding()
                 .padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1160,7 +1341,6 @@ fun PantallaDetalle(evento: Evento, onVolver: () -> Unit) {
             onClick  = { generarPdf(context, evento) },
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 12.dp)
                 .height(54.dp),
             colors = ButtonDefaults.buttonColors(containerColor = VerdePDF),
@@ -1224,159 +1404,178 @@ fun FilaDato(etiqueta: String, valor: String) {
 // Se guarda en /Descargas/ y se abre automáticamente
 // ═══════════════════════════════════════════════════════════════════════
 fun generarPdf(context: Context, evento: Evento) {
-    val pdf  = PdfDocument()
-    // Tamaño A4 en puntos tipográficos (1 punto = 1/72 pulgada)
-    val info = PdfDocument.PageInfo.Builder(595, 842, 1).create()
-    val page = pdf.startPage(info)
-    val cv: Canvas = page.canvas
-
-    // ── Definir pinturas (Paint) ─────────────────────────────────────
-    val pTitulo = Paint().apply {
-        textSize = 20f; isFakeBoldText = true
-        color = android.graphics.Color.rgb(26, 35, 126)
-    }
-    val pSubtitulo = Paint().apply {
-        textSize = 11f
-        color = android.graphics.Color.rgb(0, 121, 107)
-    }
-    val pSeccion = Paint().apply {
-        textSize = 11f; isFakeBoldText = true
-        color = android.graphics.Color.rgb(0, 121, 107)
-    }
-    val pLabel = Paint().apply {
-        textSize = 11f; isFakeBoldText = true
-        color = android.graphics.Color.DKGRAY
-    }
-    val pValor = Paint().apply {
-        textSize = 11f
-        color = android.graphics.Color.BLACK
-    }
-    val pVerde = Paint().apply {
-        textSize = 13f; isFakeBoldText = true
-        color = android.graphics.Color.rgb(27, 94, 32)
-    }
-    val pPequeno = Paint().apply {
-        textSize = 9f
-        color = android.graphics.Color.GRAY
-    }
-    val pLinea = Paint().apply {
-        color = android.graphics.Color.LTGRAY; strokeWidth = 0.7f
-    }
-    val pLineaAzul = Paint().apply {
-        color = android.graphics.Color.rgb(0, 121, 107); strokeWidth = 1f
-    }
-
-    var y = 50f
-    val margenIzq  = 40f
-    val colValor   = 200f
-    val anchoLinea = 555f
-
-    // ── Encabezado ───────────────────────────────────────────────────
-    cv.drawText("ESPECTÁCULOS CHEPILLÍN", margenIzq + 80, y, pTitulo); y += 22f
-    cv.drawText("ORDEN DE ESPECTÁCULO PARTICULAR", margenIzq + 100, y, pSubtitulo); y += 6f
-    cv.drawLine(margenIzq, y, anchoLinea, y, pLineaAzul); y += 18f
-
-    // ── Función local para dibujar una fila ─────────────────────────
-    fun fila(label: String, valor: String) {
-        cv.drawText(label, margenIzq, y, pLabel)
-        cv.drawText(valor, colValor,  y, pValor)
-        y += 16f
-        cv.drawLine(margenIzq, y, anchoLinea, y, pLinea)
-        y += 8f
-    }
-
-    fun seccion(titulo: String) {
-        y += 6f
-        cv.drawText(titulo, margenIzq, y, pSeccion)
-        y += 4f
-        cv.drawLine(margenIzq, y, anchoLinea, y, pLineaAzul)
-        y += 12f
-    }
-
-    // ── Datos del contrato ───────────────────────────────────────────
-    seccion("DATOS DEL CLIENTE")
-    fila("Nombre",    evento.nombreCliente)
-    fila("Dirección", evento.direccion)
-    fila("Teléfono",  evento.telefono)
-
-    seccion("FECHA Y LUGAR")
-    fila("Fecha",     evento.fecha)
-    fila("Hora",      evento.hora)
-    fila("Lugar",     evento.lugar)
-
-    seccion("DETALLES DEL ESPECTÁCULO")
-    fila("Paquete",   evento.paquete)
-    fila("Artista",   evento.artista)
-    fila("Botargas",  evento.botargas)
-    fila("Duración",  evento.duracion)
-    fila("Notas",     evento.descripcion)
-
-    seccion("DESGLOSE DE PAGO")
-    y += 4f
-    cv.drawText("Costo total:   \$${evento.costoTotal} MXN", margenIzq, y, pVerde); y += 18f
-    cv.drawText("Anticipo:      \$${evento.anticipo} MXN",   margenIzq, y, pVerde); y += 18f
-    cv.drawText("RESTA:         \$${evento.resta} MXN",      margenIzq, y,
-        pVerde.apply { textSize = 15f })
-    y += 24f
-
-    // ── Línea separadora ─────────────────────────────────────────────
-    cv.drawLine(margenIzq, y, anchoLinea, y, pLineaAzul); y += 14f
-
-    // ── Términos ─────────────────────────────────────────────────────
-    val terminos = listOf(
-        "1. Todos nuestros artistas tienen tolerancia de 30 min por motivos de traslado.",
-        "2. Una vez recibida esta orden digital será revisada para confirmar datos.",
-        "5. El espectáculo contratado será liquidado en su totalidad antes de iniciar.",
-        "6. El costo no podrá variar por retraso, falla eléctrica, lluvia o causas ajenas.",
-        "7. Esta orden tiene validez legal al ser enviada al contratante.",
-        "8. El contratante acepta condiciones y datos para fines comerciales o legales."
-    )
-    terminos.forEach { t ->
-        cv.drawText(t, margenIzq, y, pPequeno)
-        y += 13f
-    }
-
-    y += 10f
-    cv.drawLine(margenIzq, y, anchoLinea, y, pLinea); y += 12f
-    cv.drawText("Tels: 2224137290  ·  2228089650  ·  5513306432", margenIzq, y, pPequeno); y += 13f
-    cv.drawText("alegriafiestatv@gmail.com  ·  TikTok: chucho romero  ·  FB: Espectaculo ChepillinTv Mx",
-        margenIzq, y, pPequeno)
-
-    pdf.finishPage(page)
-
-    // ── Guardar archivo en Descargas ─────────────────────────────────
-    val nombreArchivo = "Chepillin_${evento.nombreCliente.replace(" ", "_")}_${evento.fecha.replace("/","-")}.pdf"
-    val archivo = File(
-        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-        nombreArchivo
-    )
-
     try {
+        val pdf = PdfDocument()
+        val info = PdfDocument.PageInfo.Builder(595, 842, 1).create()
+        val page = pdf.startPage(info)
+        val cv: Canvas = page.canvas
+
+        // ── Definir pinturas (Paint) ─────────────────────────────────────
+        val pTitulo = Paint().apply {
+            textSize = 20f
+            isFakeBoldText = true
+            color = android.graphics.Color.rgb(26, 35, 126)
+        }
+        val pSubtitulo = Paint().apply {
+            textSize = 11f
+            color = android.graphics.Color.rgb(0, 121, 107)
+        }
+        val pSeccion = Paint().apply {
+            textSize = 11f
+            isFakeBoldText = true
+            color = android.graphics.Color.rgb(0, 121, 107)
+        }
+        val pLabel = Paint().apply {
+            textSize = 11f
+            isFakeBoldText = true
+            color = android.graphics.Color.DKGRAY
+        }
+        val pValor = Paint().apply {
+            textSize = 11f
+            color = android.graphics.Color.BLACK
+        }
+        val pVerde = Paint().apply {
+            textSize = 13f
+            isFakeBoldText = true
+            color = android.graphics.Color.rgb(27, 94, 32)
+        }
+        val pPequeno = Paint().apply {
+            textSize = 9f
+            color = android.graphics.Color.GRAY
+        }
+        val pLinea = Paint().apply {
+            color = android.graphics.Color.LTGRAY
+            strokeWidth = 0.7f
+        }
+        val pLineaAzul = Paint().apply {
+            color = android.graphics.Color.rgb(0, 121, 107)
+            strokeWidth = 1f
+        }
+
+        var y = 50f
+        val margenIzq = 40f
+        val colValor = 200f
+        val anchoLinea = 555f
+
+        // ── Encabezado ───────────────────────────────────────────────────
+        cv.drawText("ESPECTÁCULOS CHEPILLÍN", margenIzq + 80, y, pTitulo)
+        y += 22f
+        cv.drawText("ORDEN DE ESPECTÁCULO PARTICULAR", margenIzq + 100, y, pSubtitulo)
+        y += 6f
+        cv.drawLine(margenIzq, y, anchoLinea, y, pLineaAzul)
+        y += 18f
+
+        // ── Función local para dibujar una fila ─────────────────────────
+        fun fila(label: String, valor: String) {
+            cv.drawText(label, margenIzq, y, pLabel)
+            cv.drawText(valor, colValor, y, pValor)
+            y += 16f
+            cv.drawLine(margenIzq, y, anchoLinea, y, pLinea)
+            y += 8f
+        }
+
+        fun seccion(titulo: String) {
+            y += 6f
+            cv.drawText(titulo, margenIzq, y, pSeccion)
+            y += 4f
+            cv.drawLine(margenIzq, y, anchoLinea, y, pLineaAzul)
+            y += 12f
+        }
+
+        // ── Datos del contrato ───────────────────────────────────────────
+        seccion("DATOS DEL CLIENTE")
+        fila("Nombre", evento.nombreCliente)
+        fila("Dirección", evento.direccion)
+        fila("Teléfono", evento.telefono)
+
+        seccion("FECHA Y LUGAR")
+        fila("Fecha", evento.fecha)
+        fila("Hora", evento.hora)
+        fila("Lugar", evento.lugar)
+
+        seccion("DETALLES DEL ESPECTÁCULO")
+        fila("Paquete", evento.paquete)
+        fila("Artista", evento.artista)
+        fila("Botargas", evento.botargas)
+        fila("Duración", evento.duracion)
+        fila("Notas", evento.descripcion)
+
+        seccion("DESGLOSE DE PAGO")
+        y += 4f
+        cv.drawText("Costo total:   $${evento.costoTotal} MXN", margenIzq, y, pVerde)
+        y += 18f
+        cv.drawText("Anticipo:      $${evento.anticipo} MXN", margenIzq, y, pVerde)
+        y += 18f
+        cv.drawText("RESTA:         $${evento.resta} MXN", margenIzq, y,
+            pVerde.apply { textSize = 15f })
+        y += 24f
+
+        cv.drawLine(margenIzq, y, anchoLinea, y, pLineaAzul)
+        y += 14f
+
+        val terminos = listOf(
+            "1. Todos nuestros artistas tienen tolerancia de 30 min por motivos de traslado.",
+            "2. Una vez recibida esta orden digital será revisada para confirmar datos.",
+            "3. El espectáculo contratado será liquidado en su totalidad antes de iniciar.",
+            "4. El costo no podrá variar por retraso, falla eléctrica, lluvia o causas ajenas.",
+            "5. Esta orden tiene validez legal al ser enviada al contratante.",
+            "6. El contratante acepta condiciones y datos para fines comerciales o legales."
+        )
+        terminos.forEach { t ->
+            cv.drawText(t, margenIzq, y, pPequeno)
+            y += 13f
+        }
+
+        y += 10f
+        cv.drawLine(margenIzq, y, anchoLinea, y, pLinea)
+        y += 12f
+        cv.drawText("Tels: 2224137290  ·  2228089650  ·  5513306432", margenIzq, y, pPequeno)
+        y += 13f
+        cv.drawText("alegriafiestatv@gmail.com  ·  TikTok: chucho romero  ·  FB: Espectaculo ChepillinTv Mx",
+            margenIzq, y, pPequeno)
+
+        pdf.finishPage(page)
+
+        // ── Guardar archivo en Descargas ─────────────────────────────────
+        val nombreArchivo = "Chepillin_${evento.nombreCliente.replace(" ", "_")}_${evento.fecha.replace("/", "-")}.pdf"
+
+        // Crear carpeta Descargas si no existe
+        val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        if (!downloadsDir.exists()) {
+            downloadsDir.mkdirs()
+        }
+
+        val archivo = File(downloadsDir, nombreArchivo)
+
+        // Guardar el PDF
         pdf.writeTo(FileOutputStream(archivo))
         pdf.close()
 
-        // Abrir el PDF recién generado con FileProvider (seguro en Android 7+)
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.provider",
-            archivo
-        )
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/pdf")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // Mostrar mensaje de éxito
+        Toast.makeText(context, "✅ PDF guardado en:\n${archivo.absolutePath}", Toast.LENGTH_LONG).show()
+
+        // Abrir el PDF
+        try {
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.provider",
+                archivo
+            )
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/pdf")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        } catch (e: Exception) {
+            Toast.makeText(context, "PDF guardado pero no se pudo abrir:\n${e.message}", Toast.LENGTH_SHORT).show()
         }
-        context.startActivity(intent)
-        Toast.makeText(context, "✅ PDF guardado en Descargas:\n$nombreArchivo",
-            Toast.LENGTH_LONG).show()
 
     } catch (e: Exception) {
-        pdf.close()
-        Toast.makeText(context, "❌ Error al generar PDF: ${e.message}",
-            Toast.LENGTH_LONG).show()
+        Toast.makeText(context, "❌ Error al generar PDF:\n${e.message}", Toast.LENGTH_LONG).show()
+        e.printStackTrace()
     }
 }
-
 // ═══════════════════════════════════════════════════════════════════════
 // PREVIEW
 // ═══════════════════════════════════════════════════════════════════════

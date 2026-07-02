@@ -15,4 +15,7 @@
     <files-path
         name="files"
         path="." />
+    <external-path
+        name="downloads"
+        path="Download/" />
 </paths>
